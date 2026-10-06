@@ -545,13 +545,13 @@ function onQuemDesc() {
     if (val === 'corretor') {
         fCorr.style.display  = 'block';
         fCorra.style.display = 'none';
-        document.getElementById('md-desc-corretor').value  = fmt(_diffTotal);
+        document.getElementById('md-desc-corretor').value  = num(_diffTotal);
         document.getElementById('md-desc-corretora').value = '0';
     } else if (val === 'corretora') {
         fCorr.style.display  = 'none';
         fCorra.style.display = 'block';
         document.getElementById('md-desc-corretor').value  = '0';
-        document.getElementById('md-desc-corretora').value = fmt(_diffTotal);
+        document.getElementById('md-desc-corretora').value = num(_diffTotal);
     } else { // ambos
         fCorr.style.display  = 'block';
         fCorra.style.display = 'block';
@@ -568,9 +568,9 @@ function onDescontoInput(quem) {
     const b = parseFloat(document.getElementById('md-desc-corretora').value) || 0;
     const restante = _diffTotal - (quem === 'corretor' ? a : b);
     if (quem === 'corretor')
-        document.getElementById('md-desc-corretora').value = fmt(Math.max(0, restante));
+        document.getElementById('md-desc-corretora').value = num(Math.max(0, restante));
     else
-        document.getElementById('md-desc-corretor').value  = fmt(Math.max(0, restante));
+        document.getElementById('md-desc-corretor').value  = num(Math.max(0, restante));
     document.getElementById('md-aviso').textContent = '';
 }
 
@@ -625,6 +625,9 @@ function adicionarDependente(nome = '', cpf = '') {
 
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c])); }
 function fmt(n) { return parseFloat(n).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+// Para preencher <input type="number"> via JS: precisa de PONTO decimal
+// (com virgula o navegador rejeita o valor e o campo fica vazio)
+function num(n) { return (parseFloat(n) || 0).toFixed(2); }
 
 // ─── Voltar ───────────────────────────────────────────────────
 function voltarUpload() {
