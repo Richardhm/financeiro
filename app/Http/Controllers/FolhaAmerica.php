@@ -2078,7 +2078,9 @@ class FolhaAmerica extends Controller
                 //'data_fim' => 'required|date|after_or_equal:data_inicio'
             ]);
 
-            $corretoresSelecionados = $request->input('corretores');
+            // Remove ids repetidos: um corretor selecionado 2x no front duplicava
+            // a secao inteira dele no PDF (e dobrava o total)
+            $corretoresSelecionados = array_values(array_unique($request->input('corretores')));
             $dataInicio = now();
             $dataFim = now();
 
@@ -2329,7 +2331,8 @@ class FolhaAmerica extends Controller
                 //'data_fim' => 'required|date|after_or_equal:data_inicio'
             ]);
 
-            $corretoresSelecionados = $request->input('corretores');
+            // Remove ids repetidos (mesma protecao do PDF da corretora)
+            $corretoresSelecionados = array_values(array_unique($request->input('corretores')));
             $dataInicio = now();
             $dataFim = now();
 
