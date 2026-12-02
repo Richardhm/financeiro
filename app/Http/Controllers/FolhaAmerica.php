@@ -2523,8 +2523,9 @@ class FolhaAmerica extends Controller
                     ->sum('valor');
 
 
-                // Cálculo final
-                $totalCorretor = $totalIndividual + $totalColetivo + $totalEmpresarial + $totalOdonto + $premiacao - abs($totalEstorno) - $dadosDesconto;
+                // Cálculo final (mesma formula do PDF Corretora e do Finalizar:
+                // vale e fixo descontam do total — o PDF assinado = valor pago)
+                $totalCorretor = $totalIndividual + $totalColetivo + $totalEmpresarial + $totalOdonto + $premiacao - abs($totalEstorno) - $dadosDesconto - $totalVale - $totalFixo;
 
                 $totalVidas = $comissoesCombinadas->filter(function ($comissao) {
                     return $comissao->tipo_contrato !== 'estorno'; // Exclui as vidas de estornos
