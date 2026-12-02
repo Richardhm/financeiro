@@ -5131,24 +5131,43 @@ class FolhaAmerica extends Controller
         $comissoes = DB::table('comissoes_corretores_lancadas as ccl')
             ->join('comissoes as c', 'ccl.comissoes_id', '=', 'c.id')
             ->leftJoin('contratos as ct', 'c.contrato_id', '=', 'ct.id')
+            ->leftJoin('contrato_empresarial as ce', 'c.contrato_empresarial_id', '=', 'ce.id')
             ->where('c.user_id', $parceiroId)
             // Parceiro recebe independente do repasse da operadora (sem exigir status_gerente)
             ->where('ccl.status_financeiro', 1)
             ->where('ccl.finalizado', '!=', 1)
             ->whereNull('ccl.data_baixa_gerente_folha')
-            ->select('ccl.id', 'ccl.parcela', 'ccl.valor_pago', 'ccl.comissoes_id', 'c.plano_id', 'ct.valor_plano', 'ct.desconto_corretor')
+            ->select(
+                'ccl.id',
+                'ccl.parcela',
+                'ccl.valor_pago',
+                'ccl.comissoes_id',
+                'c.plano_id',
+                DB::raw('COALESCE(ct.valor_plano, ce.valor_plano) as valor_plano'),
+                DB::raw('COALESCE(ct.desconto_corretor, ce.desconto_corretor) as desconto_corretor'),
+                DB::raw('(c.contrato_empresarial_id IS NOT NULL) as is_empresarial'),
+                DB::raw('COALESCE(ce.desconto_operadora, 0) as emp_desconto_operadora'),
+                DB::raw('COALESCE(ce.quantidade_parcelas, 0) as emp_parcelas_com_desconto'),
+                DB::raw('COALESCE(ce.desconto_comissao_665, 0) as emp_desconto_665')
+            )
             ->get();
 
         if ($comissoes->isEmpty()) return;
 
         foreach ($comissoes->groupBy('comissoes_id') as $comissaoId => $parcelas) {
-            $planoId  = $parcelas->first()->plano_id;
+            $first   = $parcelas->first();
+            $planoId = $first->plano_id;
+            $isEmp   = (bool) $first->is_empresarial;
 
             // Base = SEMPRE o valor_plano do contrato (mensalidade, sem taxa de adesao)
-            $baseCalc = (float) ($parcelas->first()->valor_plano ?? 0);
+            $baseCalc = (float) ($first->valor_plano ?? 0);
             if ($baseCalc <= 0) {
                 $baseCalc = (float) ($parcelas->whereNotNull('valor_pago')->max('valor_pago') ?? 0) - 35;
             }
+
+            // Sem base confiavel nao se recalcula nada: manter o valor existente
+            // (antes zerava e pulava, apagando parcelas corretas — ex. empresarial)
+            if ($baseCalc <= 0) continue;
 
             $regra = ParceirosRegraComissao::where('corretora_id', $this->corretora_id)
                 ->where('parceiro_id', $parceiroId)
@@ -5161,8 +5180,6 @@ class FolhaAmerica extends Controller
                 ->whereIn('id', $parcelas->pluck('id'))
                 ->update(['valor' => 0, 'porcentagem_paga' => null, 'desconto' => 0]);
 
-            if ($baseCalc <= 0) continue;
-
             $percentuais = [
                 1 => $regra->parcela_1_pct,
                 2 => $regra->parcela_2_pct,
@@ -5172,17 +5189,27 @@ class FolhaAmerica extends Controller
                 6 => $regra->parcela_6_pct,
             ];
             // Desconto do vendedor cobrado UMA vez: na primeira parcela com valor
-            $descontoPendente = (float) ($parcelas->first()->desconto_corretor ?? 0);
-            // Opcao da regra: desconto de 6,65% (imposto) embutido na comissao
-            $fator665 = $regra->desconto_665 ? (1 - 0.0665) : 1;
+            $descontoPendente = (float) ($first->desconto_corretor ?? 0);
+            // Desconto de 6,65% (imposto): opcao da regra do parceiro ou,
+            // no empresarial, a opcao marcada no proprio contrato
+            $fator665 = ($regra->desconto_665 || ($isEmp && $first->emp_desconto_665)) ? (1 - 0.0665) : 1;
             foreach ($percentuais as $num => $pct) {
                 if ((float) $pct <= 0) continue;
                 $p = $parcelas->firstWhere('parcela', $num);
                 if ($p) {
+                    // Empresarial: desconto da operadora vale só nas N primeiras
+                    // parcelas (mesma formula do cadastro via PDF)
+                    $baseParcela = ($isEmp
+                            && (float) $first->emp_desconto_operadora > 0
+                            && (int) $first->emp_parcelas_com_desconto >= 1
+                            && $num <= (int) $first->emp_parcelas_com_desconto)
+                        ? $baseCalc * (1 - (float) $first->emp_desconto_operadora / 100)
+                        : $baseCalc;
+
                     DB::table('comissoes_corretores_lancadas')
                         ->where('id', $p->id)
                         ->update([
-                            'valor'            => round($baseCalc * (float) $pct / 100 * $fator665, 2),
+                            'valor'            => round($baseParcela * (float) $pct / 100 * $fator665, 2),
                             'porcentagem_paga' => (float) $pct,
                             'desconto'         => $descontoPendente,
                         ]);
